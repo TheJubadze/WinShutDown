@@ -175,6 +175,23 @@ namespace WinShutDown
                 Check("изменённый запрос не проходит проверку",
                       !RemoteAuth.SameMac(browserMac, RemoteAuth.Mac(rKey, Encoding.UTF8.GetBytes("cmd=save\nnonce=abc\n"))));
                 Check("одноразовые числа не повторяются", RemoteAuth.NewNonce() != RemoteAuth.NewNonce());
+
+                // --- смена пароля через браузер: новый пароль зашифрован ключом из текущего ---
+                string cipher = RemoteAuth.EncryptNewPassword(browserKey, "nonce-1", "Новый пароль 2");
+                Check("новый пароль: расшифровка ключом службы",
+                      RemoteAuth.TryDecryptNewPassword(rKey, "nonce-1", cipher, out string newPwd) && newPwd == "Новый пароль 2");
+                Check("новый пароль: открытым текстом не передаётся",
+                      !Encoding.UTF8.GetString(Convert.FromBase64String(cipher)).Contains("Новый пароль 2"));
+                Check("новый пароль: длина зашифрованного блока не зависит от длины пароля",
+                      Convert.FromBase64String(RemoteAuth.EncryptNewPassword(browserKey, "n", "1234")).Length ==
+                      Convert.FromBase64String(RemoteAuth.EncryptNewPassword(browserKey, "n", new string('я', 60))).Length);
+                Check("новый пароль: для другого одноразового числа шифр другой",
+                      RemoteAuth.EncryptNewPassword(browserKey, "nonce-2", "Новый пароль 2") != cipher);
+                Check("новый пароль: чужим ключом не расшифровать",
+                      !RemoteAuth.TryDecryptNewPassword(wrongKey, "nonce-1", cipher, out string wrongPwd) || wrongPwd != "Новый пароль 2");
+                Check("новый пароль: мусор отвергается",
+                      !RemoteAuth.TryDecryptNewPassword(rKey, "nonce-1", "не base64", out _) &&
+                      !RemoteAuth.TryDecryptNewPassword(rKey, "nonce-1", Convert.ToBase64String(new byte[16]), out _));
                 using (Stream page = typeof(SelfTest).Assembly.GetManifestResourceStream("WinShutDown.admin.html"))
                 using (var reader = new StreamReader(page ?? Stream.Null, Encoding.UTF8))
                 {

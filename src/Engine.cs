@@ -268,7 +268,7 @@ namespace WinShutDown
                 case "login": return Authorized(req, Protocol.Ok);
                 case "save": return Authorized(req, () => SaveSettings(req));
                 case "extend": return Authorized(req, () => Extend(req));
-                case "passwd": return Authorized(req, () => ChangePassword(req));
+                case "passwd": return Authorized(req, () => ChangePassword(Protocol.Get(req, "newpwd") ?? ""));
                 case "uninstall": return Authorized(req, Uninstall);
                 case "update": return Authorized(req, StopForUpdate);
                 case "trustclock": return Authorized(req, AcceptClock);
@@ -341,17 +341,18 @@ namespace WinShutDown
 
         /// <summary>
         /// Запрос из браузера: подпись HMAC-SHA256 (ключ = хэш пароля) над присланным текстом запроса.
-        /// По сети доступны только статус, сохранение настроек и продление; пароль, удаление и обновление — на месте.
+        /// По сети доступны статус, сохранение настроек, продление и смена пароля; удаление и обновление — только на месте.
         /// </summary>
         public Dictionary<string, string> HandleRemote(Dictionary<string, string> req, string mac, byte[] payload, string from)
         {
+            byte[] key = null;
             lock (authSync)
             {
                 DateTime now = DateTime.UtcNow;
                 if (now < lockedUntilUtc) return LockedError(now);
                 string hash;
                 lock (sync) hash = cfg.PasswordHash;
-                bool ok = PasswordHasher.TryParse(hash, out _, out _, out byte[] key) &&
+                bool ok = PasswordHasher.TryParse(hash, out _, out _, out key) &&
                           RemoteAuth.SameMac(mac, RemoteAuth.Mac(key, payload));
                 if (!ok) return RegisterFailure(now, $" (через браузер с {from})");
                 failedLogins = 0;
@@ -370,6 +371,12 @@ namespace WinShutDown
                 case "extend":
                     Log.Info($"Продление через браузер с {from}");
                     return Extend(req);
+                case "passwd":
+                    // Страница подписала запрос ключом из введённого заново текущего пароля, им же зашифрован новый.
+                    if (!RemoteAuth.TryDecryptNewPassword(key, Protocol.Get(req, "nonce"), Protocol.Get(req, "newpwd"), out string newPwd))
+                        return Protocol.Error("bad", "Неверный запрос");
+                    Log.Info($"Смена пароля через браузер с {from}");
+                    return ChangePassword(newPwd);
                 default:
                     return Protocol.Error("localonly", "Это можно сделать только на компьютере ребёнка");
             }
@@ -441,9 +448,8 @@ namespace WinShutDown
             return StatusResponse();
         }
 
-        Dictionary<string, string> ChangePassword(Dictionary<string, string> req)
+        Dictionary<string, string> ChangePassword(string newPwd)
         {
-            string newPwd = Protocol.Get(req, "newpwd") ?? "";
             if (newPwd.Length < 4) return Protocol.Error("bad", "Пароль должен быть не короче 4 символов");
             string hash = PasswordHasher.Hash(newPwd);
             lock (sync)

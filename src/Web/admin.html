@@ -48,7 +48,11 @@
   .hidden { display: none !important; }
   .table-wrap { overflow-x: auto; }
   .short { display: none; }
+  .pwd-grid { display: grid; grid-template-columns: max-content minmax(0, 16em); gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+  .pwd-grid input { width: 100%; }
   @media (max-width: 540px) {
+    .pwd-grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .pwd-grid input { margin-bottom: 6px; }
     main { padding: 10px; }
     .card { padding: 12px; }
     .full { display: none; }
@@ -125,7 +129,31 @@
       <button type="button" class="secondary" id="logoutBtn">Выйти</button>
     </div>
     <div class="msg" id="saveMsg"></div>
-    <p class="note">Сменить пароль, удалить или обновить программу можно только на компьютере ребёнка.</p>
+
+    <section class="card" style="margin-top: 14px">
+      <h2>Пароль родителя</h2>
+      <button type="button" class="secondary" id="pwdOpenBtn">Сменить пароль…</button>
+      <form id="pwdForm" class="hidden" autocomplete="on">
+        <input type="text" name="username" value="parent" autocomplete="username" class="hidden" aria-hidden="true" tabindex="-1">
+        <div class="pwd-grid">
+          <label for="pwdCur">Текущий пароль</label>
+          <input type="password" id="pwdCur" autocomplete="current-password" required>
+          <label for="pwdNew">Новый пароль</label>
+          <input type="password" id="pwdNew" autocomplete="new-password" required>
+          <label for="pwdNew2">Новый пароль ещё раз</label>
+          <input type="password" id="pwdNew2" autocomplete="new-password" required>
+        </div>
+        <div class="row">
+          <button type="submit" id="pwdBtn">Сменить пароль</button>
+          <button type="button" class="secondary" id="pwdCancelBtn">Отмена</button>
+        </div>
+        <div class="note" style="margin-top: 8px">Новый пароль уходит на компьютер ребёнка зашифрованным. Ключ шифрования
+          получается из текущего пароля, поэтому его знают только этот браузер и компьютер ребёнка.</div>
+      </form>
+      <div class="msg" id="pwdMsg"></div>
+    </section>
+
+    <p class="note">Удалить или обновить программу можно только на компьютере ребёнка.</p>
   </div>
 </main>
 
@@ -268,18 +296,69 @@ async function post(path, body) {
   return parseKV(await r.text());
 }
 
-async function call(cmd, params) {
+// Запросы идут строго по одному: после смены пароля запрос, подписанный старым ключом, не должен дойти до службы.
+let queue = Promise.resolve();
+function serial(fn) {
+  const p = queue.then(fn);
+  queue = p.catch(() => {});
+  return p;
+}
+
+async function hello() {
   const h = await post("/api/hello", "");
-  if (h.ok !== "1") return h;
-  showMachine(h.machine, h.version);
+  if (h.ok === "1") showMachine(h.machine, h.version);
+  return h;
+}
+
+function sessionKey(h) {
   const iter = parseInt(h.iter, 10);
   if (!key || h.salt !== keySalt || iter !== keyIter) {
     key = pbkdf2(utf8(password), unb64(h.salt), iter);
     keySalt = h.salt;
     keyIter = iter;
   }
+  return key;
+}
+
+function send(k, h, cmd, params) {
   const payload = encodeKV(Object.assign({ cmd: cmd, nonce: h.nonce }, params || {}));
-  return post("/api/call", "mac=" + b64(hmac(key, utf8(payload))) + "\n" + payload);
+  return post("/api/call", "mac=" + b64(hmac(k, utf8(payload))) + "\n" + payload);
+}
+
+function call(cmd, params) {
+  return serial(async () => {
+    const h = await hello();
+    if (h.ok !== "1") return h;
+    return send(sessionKey(h), h, cmd, params);
+  });
+}
+
+// Новый пароль: блок 128 байт (длина, пароль в UTF-8, нули), зашифрованный потоком HMAC-SHA256 от одноразового числа.
+// Служба расшифровывает его так же (RemoteAuth.TryDecryptNewPassword).
+const NEWPWD_BLOCK = 128;
+function encryptNewPassword(k, nonce, pwd) {
+  const block = new Uint8Array(NEWPWD_BLOCK);
+  block[0] = pwd.length;
+  block.set(pwd, 1);
+  const encKey = hmac(k, utf8("WinShutDown/passwd/v1"));
+  for (let n = 0; n * 32 < block.length; n++) {
+    const part = hmac(encKey, utf8(nonce + "/" + n));
+    for (let i = 0; i < 32 && n * 32 + i < block.length; i++) block[n * 32 + i] ^= part[i];
+  }
+  return b64(block);
+}
+
+// Смена пароля: запрос подписан ключом из заново введённого текущего пароля — служба так его и проверяет.
+// После успеха сеанс продолжается уже с новым паролем.
+function changePassword(current, next) {
+  return serial(async () => {
+    const h = await hello();
+    if (h.ok !== "1") return h;
+    const k = pbkdf2(utf8(current), unb64(h.salt), parseInt(h.iter, 10));
+    const r = await send(k, h, "passwd", { newpwd: encryptNewPassword(k, h.nonce, utf8(next)) });
+    if (r.ok === "1") { password = next; key = null; }
+    return r;
+  });
 }
 
 // ===== интерфейс =====
@@ -463,6 +542,8 @@ function logout() {
   password = key = keySalt = null;
   if (timer) clearInterval(timer);
   timer = null;
+  closePwdForm();
+  setMsg($("pwdMsg"), "");
   $("app").classList.add("hidden");
   $("loginCard").classList.remove("hidden");
   $("password").focus();
@@ -551,6 +632,50 @@ $("extendBtn").addEventListener("click", () => {
   extend(m);
 });
 $("cancelExtBtn").addEventListener("click", () => extend(0));
+
+function closePwdForm() {
+  $("pwdForm").reset();
+  $("pwdForm").classList.add("hidden");
+  $("pwdOpenBtn").classList.remove("hidden");
+}
+
+$("pwdOpenBtn").addEventListener("click", () => {
+  setMsg($("pwdMsg"), "");
+  $("pwdForm").classList.remove("hidden");
+  $("pwdOpenBtn").classList.add("hidden");
+  $("pwdCur").focus();
+});
+$("pwdCancelBtn").addEventListener("click", () => { closePwdForm(); setMsg($("pwdMsg"), ""); });
+
+$("pwdForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const current = $("pwdCur").value, next = $("pwdNew").value;
+  if (next.length < 4) { setMsg($("pwdMsg"), "Новый пароль должен быть не короче 4 символов.", "err"); $("pwdNew").focus(); return; }
+  if (utf8(next).length > NEWPWD_BLOCK - 1) { setMsg($("pwdMsg"), "Слишком длинный пароль.", "err"); $("pwdNew").focus(); return; }
+  if (next !== $("pwdNew2").value) { setMsg($("pwdMsg"), "Новые пароли не совпадают.", "err"); $("pwdNew2").focus(); return; }
+  $("pwdBtn").disabled = true;
+  setMsg($("pwdMsg"), "Меняю пароль…");
+  await sleep(30); // дать странице показать сообщение: вычисление ключа занимает около секунды
+  try {
+    const r = await changePassword(current, next);
+    if (r.ok !== "1") {
+      if (r.error === "badpwd") {
+        setMsg($("pwdMsg"), "Текущий пароль введён неверно.", "err");
+        $("pwdCur").value = "";
+        $("pwdCur").focus();
+      } else {
+        setMsg($("pwdMsg"), r.message || "Ошибка", "err");
+      }
+      return;
+    }
+    closePwdForm();
+    setMsg($("pwdMsg"), "Пароль изменён. Новый пароль уже действует — и здесь, и на компьютере ребёнка.", "ok");
+  } catch (ex) {
+    setMsg($("pwdMsg"), "Не удалось сменить пароль: " + ex.message, "err");
+  } finally {
+    $("pwdBtn").disabled = false;
+  }
+});
 $("reloadBtn").addEventListener("click", () => { if (state) fillForm(state); setMsg($("saveMsg"), ""); });
 $("logoutBtn").addEventListener("click", logout);
 for (const id of ["enabled", "adminExempt", "voice", "warn"])

@@ -79,6 +79,60 @@ namespace WinShutDown
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(b);
             return Convert.ToBase64String(b).Replace('+', '-').Replace('/', '_').TrimEnd('=');
         }
+
+        // ----- новый пароль при смене пароля через браузер -----
+        // Страница по http, поэтому новый пароль шифруется ключом, который знают только браузер и служба: он получен из
+        // текущего пароля (тот же ключ, которым подписан запрос). Поток шифрования — HMAC-SHA256 от одноразового числа
+        // запроса, так что он не повторяется. Блок всегда 128 байт (длина, пароль в UTF-8, нули): длину пароля не видно.
+        // Целостность обеспечивает подпись всего запроса.
+        public const int NewPasswordBlock = 128;
+        public const int MaxNewPasswordBytes = NewPasswordBlock - 1;
+
+        static byte[] Keystream(byte[] key, string nonce, int length)
+        {
+            byte[] encKey;
+            using (var h = new HMACSHA256(key)) encKey = h.ComputeHash(Encoding.ASCII.GetBytes("WinShutDown/passwd/v1"));
+            var stream = new byte[length];
+            using (var h = new HMACSHA256(encKey))
+            {
+                for (int block = 0; block * 32 < length; block++)
+                {
+                    byte[] part = h.ComputeHash(Encoding.UTF8.GetBytes(nonce + "/" + block.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                    Array.Copy(part, 0, stream, block * 32, Math.Min(32, length - block * 32));
+                }
+            }
+            return stream;
+        }
+
+        /// <summary>Как это делает страница (для самопроверки).</summary>
+        public static string EncryptNewPassword(byte[] key, string nonce, string password)
+        {
+            byte[] pwd = Encoding.UTF8.GetBytes(password);
+            if (pwd.Length > MaxNewPasswordBytes) throw new ArgumentException("Слишком длинный пароль");
+            var block = new byte[NewPasswordBlock];
+            block[0] = (byte)pwd.Length;
+            Array.Copy(pwd, 0, block, 1, pwd.Length);
+            byte[] ks = Keystream(key, nonce, block.Length);
+            for (int i = 0; i < block.Length; i++) block[i] ^= ks[i];
+            return Convert.ToBase64String(block);
+        }
+
+        public static bool TryDecryptNewPassword(byte[] key, string nonce, string cipher, out string password)
+        {
+            password = null;
+            if (key == null || string.IsNullOrEmpty(nonce) || string.IsNullOrEmpty(cipher)) return false;
+            byte[] block;
+            try { block = Convert.FromBase64String(cipher); }
+            catch (FormatException) { return false; }
+            if (block.Length != NewPasswordBlock) return false;
+            byte[] ks = Keystream(key, nonce, block.Length);
+            for (int i = 0; i < block.Length; i++) block[i] ^= ks[i];
+            int n = block[0];
+            if (n < 1 || n > MaxNewPasswordBytes) return false;
+            try { password = new UTF8Encoding(false, true).GetString(block, 1, n); }
+            catch (ArgumentException) { return false; }
+            return true;
+        }
     }
 
     /// <summary>
