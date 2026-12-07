@@ -118,6 +118,8 @@
         <input type="text" id="warn" style="width: 9em">
         <span class="note">через запятую, например: 30, 10, 5</span>
       </div>
+      <p style="margin-bottom: 6px"><label><input type="checkbox" id="showText"> Показывать надпись «Осталось X минут» на экране</label></p>
+      <div class="note" id="textHint"></div>
       <p><label><input type="checkbox" id="voice"> Говорить голосом «Осталось X минут»</label></p>
       <div class="note" id="voiceText"></div>
       <div class="note" id="tzText" style="margin-top: 6px"></div>
@@ -481,12 +483,17 @@ function updateHints() {
       " мин. Если «Выключать в» меньше, чем «Можно с», компьютер выключится после полуночи."
     : "Выключение по расписанию отключено — компьютером можно пользоваться без ограничений.";
   for (const r of rows) if (r) r.lim.disabled = !$("enabled").checked;
+  $("textHint").textContent = $("showText").checked
+    ? "На ранних предупреждениях надпись появляется на 20 секунд, на последнем — остаётся до выключения. Игру она не сворачивает."
+    : "Надпись выключена: предупреждения будут только голосом (или звуковым сигналом), с последнего — каждую минуту, " +
+      "в последние 10 секунд — отсчёт.";
 }
 
 function fillForm(s) {
   $("enabled").checked = s.enabled === "1";
   $("adminExempt").checked = s.adminexempt !== "0";
   $("voice").checked = s.voice !== "0";
+  $("showText").checked = s.text !== "0";
   $("warn").value = (s.warn || "").split(",").join(", ");
   const days = (s.days || "").split(";");
   for (let d = 0; d < 7; d++) {
@@ -566,6 +573,7 @@ function collect() {
       days: days.join(";"),
       warn: w.list.join(","),
       voice: $("voice").checked ? "1" : "0",
+      text: $("showText").checked ? "1" : "0",
       adminexempt: $("adminExempt").checked ? "1" : "0",
       remote: "1",
       tz: state.tz
@@ -678,7 +686,7 @@ $("pwdForm").addEventListener("submit", async e => {
 });
 $("reloadBtn").addEventListener("click", () => { if (state) fillForm(state); setMsg($("saveMsg"), ""); });
 $("logoutBtn").addEventListener("click", logout);
-for (const id of ["enabled", "adminExempt", "voice", "warn"])
+for (const id of ["enabled", "adminExempt", "voice", "showText", "warn"])
   $(id).addEventListener("input", () => { dirty = true; updateHints(); });
 
 buildDays();

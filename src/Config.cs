@@ -14,6 +14,7 @@ namespace WinShutDown
         public DayRule[] Days = Schedule.DefaultDays(); // расписание по дням, индекс = DayOfWeek (0 — воскресенье)
         public int[] Warnings = { 30, 10, 5 }; // за сколько минут предупреждать (по убыванию)
         public bool Voice = true;              // говорить «Осталось X минут» голосом (если есть русский голос)
+        public bool ShowText = true;           // показывать надпись «Осталось X минут» на экране (иначе — только голос или звук)
         public bool AdminExempt = true;        // не предупреждать и не выключать, пока за компьютером только администраторы
         public bool RemoteEnabled;             // управление через браузер с другого компьютера домашней сети
         public string TimeZoneId = TimeZoneInfo.Local.Id;
@@ -62,6 +63,7 @@ namespace WinShutDown
                 {
                     case "Enabled": c.Enabled = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                     case "Voice": c.Voice = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase); break;
+                    case "ShowText": c.ShowText = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                     case "AdminExempt": c.AdminExempt = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                     case "RemoteAdmin": c.RemoteEnabled = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                     // формат первой версии — одно время на все дни
@@ -112,6 +114,7 @@ namespace WinShutDown
             sb.AppendLine("# Вне указанного времени компьютер выключится через время последнего предупреждения.");
             sb.AppendLine("# Warnings — за сколько минут предупреждать, через запятую.");
             sb.AppendLine("# Voice — 1: говорить «Осталось X минут» голосом, 0: только звуковой сигнал.");
+            sb.AppendLine("# ShowText — 1: показывать надпись «Осталось X минут» на экране, 0: без надписи (только голос или сигнал).");
             sb.AppendLine("# AdminExempt — 1: не выключать, пока за компьютером работает администратор Windows.");
             sb.AppendLine("# RemoteAdmin — 1: разрешить менять настройки из браузера с другого компьютера домашней сети.");
             sb.AppendLine("Enabled=" + (Enabled ? "1" : "0"));
@@ -119,6 +122,7 @@ namespace WinShutDown
                 sb.AppendLine(d + "=" + Days[(int)d].Format());
             sb.AppendLine("Warnings=" + Schedule.FormatWarnings(Warnings));
             sb.AppendLine("Voice=" + (Voice ? "1" : "0"));
+            sb.AppendLine("ShowText=" + (ShowText ? "1" : "0"));
             sb.AppendLine("AdminExempt=" + (AdminExempt ? "1" : "0"));
             sb.AppendLine("RemoteAdmin=" + (RemoteEnabled ? "1" : "0"));
             sb.AppendLine("TimeZone=" + TimeZoneId);

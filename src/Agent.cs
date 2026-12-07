@@ -43,6 +43,7 @@ namespace WinShutDown
     /// Голос: «Осталось 5 минут до выключения компьютера» (если в Windows есть русский голос, иначе звуковой сигнал).
     /// Надпись показывается на всех мониторах поверх окон, но окно никогда не перехватывает фокус и не сворачивает игру:
     /// в оконном/безрамочном режиме игры надпись видна, в эксклюзивном полноэкранном — слышен только голос.
+    /// Если надпись отключена в настройках, всё то же самое звучит, но на экране ничего не появляется.
     /// </summary>
     internal sealed class OverlayContext : ApplicationContext
     {
@@ -153,24 +154,26 @@ namespace WinShutDown
                 lastMinutes = minutes;
             }
 
-            bool show = finalPhase || now < announceUntil;
-            if (!show)
+            // Надпись можно отключить в настройках — тогда предупреждают только голос или звуковой сигнал.
+            bool show = st.ShowText && (finalPhase || now < announceUntil);
+            if (show)
+            {
+                string main = Ru.Remaining(left);
+                string sub = $"В {st.DeadlineLocal} компьютер выключится. Сохрани свою работу!";
+                bool urgent = left.TotalSeconds <= 60;
+                bool raise = (now - lastTopmost).TotalSeconds >= 1;
+                foreach (var f in forms)
+                {
+                    f.SetText(main, sub, urgent);
+                    if (!f.Visible) f.Show();
+                    if (raise) f.KeepOnTop();
+                }
+                if (raise) lastTopmost = now;
+            }
+            else
             {
                 HideAll();
-                return;
             }
-
-            string main = Ru.Remaining(left);
-            string sub = $"В {st.DeadlineLocal} компьютер выключится. Сохрани свою работу!";
-            bool urgent = left.TotalSeconds <= 60;
-            bool raise = (now - lastTopmost).TotalSeconds >= 1;
-            foreach (var f in forms)
-            {
-                f.SetText(main, sub, urgent);
-                if (!f.Visible) f.Show();
-                if (raise) f.KeepOnTop();
-            }
-            if (raise) lastTopmost = now;
 
             if (attention)
             {

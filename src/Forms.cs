@@ -135,6 +135,7 @@ namespace WinShutDown
         TableLayoutPanel daysGrid;
         readonly TextBox txtWarn = new TextBox { Width = 120 };
         readonly CheckBox chkVoice = new CheckBox { Text = "Говорить голосом «Осталось X минут»", AutoSize = true, Checked = true, Margin = new Padding(3, 6, 8, 3) };
+        readonly CheckBox chkText = new CheckBox { Text = "Показывать надпись «Осталось X минут» на экране", AutoSize = true, Checked = true, Margin = new Padding(3, 6, 3, 0) };
         readonly CheckBox chkRemote = new CheckBox
         {
             Text = "Разрешить менять настройки из браузера\nна другом компьютере или телефоне в домашней сети",
@@ -177,7 +178,7 @@ namespace WinShutDown
             this.opt = opt;
             install = true;
             Build();
-            LoadValues(true, Schedule.DefaultDays(), new[] { 30, 10, 5 }, true, true, false, TimeZoneInfo.Local.Id);
+            LoadValues(true, Schedule.DefaultDays(), new[] { 30, 10, 5 }, true, true, true, false, TimeZoneInfo.Local.Id);
         }
 
         /// <summary>Режим изменения настроек (пароль уже проверен).</summary>
@@ -188,7 +189,7 @@ namespace WinShutDown
             this.password = password;
             Build();
             StatusInfo st = client.Status();
-            LoadValues(st.Enabled, st.Days, st.Warnings, st.Voice, st.AdminExempt, st.RemoteEnabled, st.TimeZoneId);
+            LoadValues(st.Enabled, st.Days, st.Warnings, st.Voice, st.ShowText, st.AdminExempt, st.RemoteEnabled, st.TimeZoneId);
             ShowStatus(st);
             refreshTimer.Tick += (s, e) => RefreshStatus();
             refreshTimer.Start();
@@ -278,6 +279,7 @@ namespace WinShutDown
             Ui.Header(right, "Предупреждения");
             Ui.Row(right, "За сколько минут:", txtWarn);
             Ui.Span(right, lblWarnHint);
+            Ui.Span(right, chkText);
             var voicePanel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
             voicePanel.Controls.Add(chkVoice);
             voicePanel.Controls.Add(btnListen);
@@ -326,6 +328,7 @@ namespace WinShutDown
 
             chkEnabled.CheckedChanged += (s, e) => UpdateHints();
             txtWarn.TextChanged += (s, e) => UpdateHints();
+            chkText.CheckedChanged += (s, e) => UpdateHints();
             btnSave.Click += (s, e) => OnSave();
             btnClose.Click += (s, e) => Close();
             btnExtend.Click += (s, e) => OnExtend((int)numExtend.Value);
@@ -403,12 +406,13 @@ namespace WinShutDown
                              $"{NetInfo.AdminUrl(MdnsResponder.FixedName, port)}{byIp} (на Android надёжнее адрес с цифрами).";
         }
 
-        void LoadValues(bool enabled, DayRule[] days, int[] warnings, bool voice, bool adminExempt, bool remote, string tz)
+        void LoadValues(bool enabled, DayRule[] days, int[] warnings, bool voice, bool showText, bool adminExempt, bool remote, string tz)
         {
             chkEnabled.Checked = enabled;
             chkRemote.Checked = remote;
             UpdateRemoteHint();
             chkVoice.Checked = voice;
+            chkText.Checked = showText;
             chkAdminExempt.Checked = adminExempt;
             for (int i = 0; i < 7; i++) rows[i].Set(days[i]);
             txtWarn.Text = Schedule.FormatWarnings(warnings, ", ");
@@ -434,10 +438,14 @@ namespace WinShutDown
             else
             {
                 lblWarnHint.ForeColor = Color.DimGray;
-                lblWarnHint.Text = w.Length == 1
-                    ? $"Через запятую, например: 30, 10, 5. Сейчас — одно предупреждение за {final} мин, оно остаётся на экране до выключения."
-                    : $"Через запятую. За {Ru.JoinAnd(w.Take(w.Length - 1).ToArray())} мин надпись появится на 20 секунд, " +
-                      $"а за {final} мин — останется на экране до самого выключения.";
+                if (!chkText.Checked)
+                    lblWarnHint.Text = $"Через запятую, например: 30, 10, 5. Надпись выключена: за {Ru.JoinAnd(w)} мин прозвучит " +
+                                       $"предупреждение, с {final} мин — каждую минуту, в последние 10 секунд — отсчёт.";
+                else
+                    lblWarnHint.Text = w.Length == 1
+                        ? $"Через запятую, например: 30, 10, 5. Сейчас — одно предупреждение за {final} мин, оно остаётся на экране до выключения."
+                        : $"Через запятую. За {Ru.JoinAnd(w.Take(w.Length - 1).ToArray())} мин надпись появится на 20 секунд, " +
+                          $"а за {final} мин — останется на экране до самого выключения.";
             }
 
             lblDaysHint.Text = !chkEnabled.Checked
@@ -488,6 +496,7 @@ namespace WinShutDown
                         Days = days,
                         Warnings = warn,
                         Voice = chkVoice.Checked,
+                        ShowText = chkText.Checked,
                         AdminExempt = chkAdminExempt.Checked,
                         RemoteEnabled = chkRemote.Checked,
                         TimeZoneId = tz,
@@ -505,7 +514,7 @@ namespace WinShutDown
                     return;
                 }
 
-                var r = client.Save(password, chkEnabled.Checked, days, warn, chkVoice.Checked, chkAdminExempt.Checked, chkRemote.Checked, tz);
+                var r = client.Save(password, chkEnabled.Checked, days, warn, chkVoice.Checked, chkText.Checked, chkAdminExempt.Checked, chkRemote.Checked, tz);
                 if (!Protocol.IsOk(r)) { Ui.Warn(this, Protocol.Message(r)); return; }
                 if (newPwd != null)
                 {

@@ -144,7 +144,7 @@ namespace WinShutDown
 
                 // --- файл настроек ---
                 string tmp = Path.Combine(Path.GetTempPath(), "winshutdown-selftest.ini");
-                var saved = new AppConfig { Enabled = false, Days = withFree, Warnings = new[] { 20, 7 }, Voice = false, AdminExempt = false, RemoteEnabled = true, TimeZoneId = "UTC", PasswordHash = hash, ExtensionUntilUtcTicks = 123456789 };
+                var saved = new AppConfig { Enabled = false, Days = withFree, Warnings = new[] { 20, 7 }, Voice = false, ShowText = false, AdminExempt = false, RemoteEnabled = true, TimeZoneId = "UTC", PasswordHash = hash, ExtensionUntilUtcTicks = 123456789 };
                 saved.Days[(int)DayOfWeek.Saturday] = new DayRule(9 * 60, 30);
                 saved.Save(tmp);
                 saved.Save(tmp); // повторная запись (через File.Replace)
@@ -153,6 +153,9 @@ namespace WinShutDown
                 Check("настройки: запись и чтение", !loaded.Enabled && Schedule.FormatDays(loaded.Days) == Schedule.FormatDays(saved.Days) &&
                       Schedule.FormatWarnings(loaded.Warnings) == "20,7" && !loaded.Voice && !loaded.AdminExempt && loaded.RemoteEnabled && loaded.TimeZoneId == "UTC" &&
                       loaded.PasswordHash == hash && loaded.ExtensionUntilUtcTicks == 123456789);
+                Check("настройки: «без надписи на экране» сохраняется", !loaded.ShowText);
+                Check("надпись на экране по умолчанию включена (и в файлах прежних версий без этой строки)",
+                      new AppConfig().ShowText && StatusInfo.Parse(new Dictionary<string, string> { ["ok"] = "1" }).ShowText);
 
                 // --- управление через браузер ---
                 Check("управление через браузер по умолчанию выключено", !new AppConfig().RemoteEnabled);

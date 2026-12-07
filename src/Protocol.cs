@@ -128,14 +128,15 @@ namespace WinShutDown
         public Dictionary<string, string> Login(string pwd) =>
             Call(new Dictionary<string, string> { ["cmd"] = "login", ["pwd"] = pwd });
 
-        public Dictionary<string, string> Save(string pwd, bool enabled, DayRule[] days, int[] warnings, bool voice, bool adminExempt,
-                                               bool remote, string tz) =>
+        public Dictionary<string, string> Save(string pwd, bool enabled, DayRule[] days, int[] warnings, bool voice, bool showText,
+                                               bool adminExempt, bool remote, string tz) =>
             Call(new Dictionary<string, string>
             {
                 ["cmd"] = "save",
                 ["pwd"] = pwd,
                 ["enabled"] = enabled ? "1" : "0",
                 ["voice"] = voice ? "1" : "0",
+                ["text"] = showText ? "1" : "0",
                 ["adminexempt"] = adminExempt ? "1" : "0",
                 ["remote"] = remote ? "1" : "0",
                 ["days"] = Schedule.FormatDays(days),
@@ -170,7 +171,7 @@ namespace WinShutDown
 
     internal sealed class StatusInfo
     {
-        public bool Enabled, Active, Warning, Voice = true, AdminExempt = true, RemoteEnabled;
+        public bool Enabled, Active, Warning, Voice = true, ShowText = true, AdminExempt = true, RemoteEnabled;
         public bool Exempt;          // сейчас за компьютером администратор — ограничения приостановлены
         public string ExemptUsers;
         public DayRule[] Days = Schedule.DefaultDays();
@@ -199,6 +200,7 @@ namespace WinShutDown
                 Active = Protocol.Get(d, "active") == "1",
                 Warning = Protocol.Get(d, "warning") == "1",
                 Voice = Protocol.Get(d, "voice") != "0",
+                ShowText = Protocol.Get(d, "text") != "0", // служба прежней версии не присылает — надпись показывается
                 AdminExempt = Protocol.Get(d, "adminexempt") != "0",
                 RemoteEnabled = Protocol.Get(d, "remote") == "1",
                 Exempt = Protocol.Get(d, "exempt") == "1",

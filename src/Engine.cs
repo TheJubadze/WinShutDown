@@ -395,12 +395,16 @@ namespace WinShutDown
             bool voice = Protocol.Get(req, "voice") != "0";
             bool adminExempt = Protocol.Get(req, "adminexempt") != "0";
             string remoteParam = Protocol.Get(req, "remote"); // нет — оставить как есть (окна настроек прежних версий)
+            string textParam = Protocol.Get(req, "text");     // то же: прежние версии окна настроек и страницы его не знают
+            bool showText;
 
             lock (sync)
             {
                 AppConfig next = cfg.Clone();
                 next.Enabled = enabled;
                 next.Voice = voice;
+                if (textParam != null) next.ShowText = textParam == "1";
+                showText = next.ShowText;
                 next.AdminExempt = adminExempt;
                 if (remoteParam != null) next.RemoteEnabled = remoteParam == "1";
                 next.Days = days;
@@ -411,7 +415,7 @@ namespace WinShutDown
                 if (!adminExempt && exempt) UpdateExemption(null); // сразу, не дожидаясь следующей проверки сеансов
             }
             Log.Info($"Настройки изменены: включено={(enabled ? "да" : "нет")}, расписание [{DescribeDays(days)}], " +
-                     $"предупреждения за {Ru.JoinAnd(warn)} мин{(voice ? " голосом" : " звуком")}, " +
+                     $"предупреждения за {Ru.JoinAnd(warn)} мин{(voice ? " голосом" : " звуком")}{(showText ? " и надписью" : " без надписи")}, " +
                      $"не выключать при администраторе={(adminExempt ? "да" : "нет")}, пояс {tz}" +
                      (remoteParam != null ? $", управление через браузер={(remoteParam == "1" ? "да" : "нет")}" : ""));
             return StatusResponse();
@@ -509,6 +513,7 @@ namespace WinShutDown
             r["days"] = Schedule.FormatDays(c.Days);
             r["warn"] = Schedule.FormatWarnings(c.Warnings);
             r["voice"] = c.Voice ? "1" : "0";
+            r["text"] = c.ShowText ? "1" : "0";
             r["adminexempt"] = c.AdminExempt ? "1" : "0";
             r["remote"] = c.RemoteEnabled ? "1" : "0";
             r["tz"] = c.TimeZoneId;
