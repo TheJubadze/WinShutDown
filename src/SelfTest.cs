@@ -101,9 +101,43 @@ namespace WinShutDown
                 Check("этап: 4 мин -> 5", Schedule.Stage(TimeSpan.FromMinutes(4), ws) == 5);
                 Check("первое/последнее предупреждение 30/5", c.FirstWarning == 30 && c.FinalWarning == 5);
                 Check("«30, 10 и 5»", Ru.JoinAnd(ws) == "30, 10 и 5");
+
+                // --- повтор последнего предупреждения ---
+                Func<int, int, string> marks = (final, every) => string.Join(",", Schedule.RepeatMarks(final, every));
+                Check("повтор: 5 мин, не повторять -> нет", marks(5, 0) == "");
+                Check("повтор: 5 мин, каждую минуту -> 4,3,2,1", marks(5, 1) == "4,3,2,1");
+                Check("повтор: 5 мин, каждые 2 -> 3,1", marks(5, 2) == "3,1");
+                Check("повтор: 5 мин, каждые 4 -> 1", marks(5, 4) == "1");
+                Check("повтор: 5 мин, каждые 5 и 10 -> нет", marks(5, 5) == "" && marks(5, 10) == "");
+                // Проигрываем последние 5 минут посекундно — как это делает окно предупреждения.
+                Func<int, string> spoken = every =>
+                {
+                    int last = 5;
+                    var said = new List<int>();
+                    for (int sec = 300; sec > 0; sec--)
+                    {
+                        int min = (sec + 59) / 60;
+                        if (sec > 10 && Schedule.RepeatDue(Schedule.RepeatMarks(5, every), last, min)) said.Add(sec);
+                        last = min;
+                    }
+                    return string.Join(",", said);
+                };
+                Check("последние 5 минут: не повторять -> тишина", spoken(0) == "");
+                Check("последние 5 минут: каждую минуту -> по одному разу на 4:00, 3:00, 2:00, 1:00", spoken(1) == "240,180,120,60");
+                Check("последние 5 минут: каждые 2 -> 3:00 и 1:00", spoken(2) == "180,60");
+                Check("повтор: отметка не теряется, если компьютер «проспал» её (5 -> 2)", Schedule.RepeatDue(new[] { 3, 1 }, 5, 2));
+                Check("разбор повтора: 0, 2; ошибки -1, 181, буквы, пусто",
+                    Schedule.TryParseRepeat("0", out int rp0) && rp0 == 0 && Schedule.TryParseRepeat("2", out int rp2) && rp2 == 2 &&
+                    !Schedule.TryParseRepeat("-1", out _) && !Schedule.TryParseRepeat("181", out _) &&
+                    !Schedule.TryParseRepeat("два", out _) && !Schedule.TryParseRepeat(null, out _));
+                Check("«не повторять», «каждую минуту», «каждые 2 минуты», «каждые 5 минут», «каждую 21 минуту»",
+                    Ru.Every(0) == "не повторять" && Ru.Every(1) == "каждую минуту" && Ru.Every(2) == "каждые 2 минуты" &&
+                    Ru.Every(5) == "каждые 5 минут" && Ru.Every(21) == "каждую 21 минуту");
+
                 var legacy = Path.Combine(Path.GetTempPath(), "winshutdown-legacy.ini");
                 File.WriteAllText(legacy, "WarningMinutes=7\r\n");
                 Check("старый формат WarningMinutes=7", AppConfig.Load(legacy).Warnings.Length == 1 && AppConfig.Load(legacy).Warnings[0] == 7);
+                Check("в файле прежней версии нет RepeatEvery -> не повторять", AppConfig.Load(legacy).RepeatEvery == 0);
                 File.Delete(legacy);
 
                 File.WriteAllText(legacy, "Shutdown=21:00\r\nAllowFrom=08:00\r\n");
@@ -144,7 +178,7 @@ namespace WinShutDown
 
                 // --- файл настроек ---
                 string tmp = Path.Combine(Path.GetTempPath(), "winshutdown-selftest.ini");
-                var saved = new AppConfig { Enabled = false, Days = withFree, Warnings = new[] { 20, 7 }, Voice = false, ShowText = false, AdminExempt = false, RemoteEnabled = true, TimeZoneId = "UTC", PasswordHash = hash, ExtensionUntilUtcTicks = 123456789 };
+                var saved = new AppConfig { Enabled = false, Days = withFree, Warnings = new[] { 20, 7 }, RepeatEvery = 3, Voice = false, ShowText = false, AdminExempt = false, RemoteEnabled = true, TimeZoneId = "UTC", PasswordHash = hash, ExtensionUntilUtcTicks = 123456789 };
                 saved.Days[(int)DayOfWeek.Saturday] = new DayRule(9 * 60, 30);
                 saved.Save(tmp);
                 saved.Save(tmp); // повторная запись (через File.Replace)
@@ -154,6 +188,7 @@ namespace WinShutDown
                       Schedule.FormatWarnings(loaded.Warnings) == "20,7" && !loaded.Voice && !loaded.AdminExempt && loaded.RemoteEnabled && loaded.TimeZoneId == "UTC" &&
                       loaded.PasswordHash == hash && loaded.ExtensionUntilUtcTicks == 123456789);
                 Check("настройки: «без надписи на экране» сохраняется", !loaded.ShowText);
+                Check("настройки: повтор последнего предупреждения сохраняется", loaded.RepeatEvery == 3);
                 Check("надпись на экране по умолчанию включена (и в файлах прежних версий без этой строки)",
                       new AppConfig().ShowText && StatusInfo.Parse(new Dictionary<string, string> { ["ok"] = "1" }).ShowText);
 

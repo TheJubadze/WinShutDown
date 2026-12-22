@@ -39,7 +39,8 @@ namespace WinShutDown
     /// <summary>
     /// Логика показа. Пример для порогов 30/10/5:
     ///  • за 30 и за 10 минут — надпись на 20 секунд и голосовое предупреждение;
-    ///  • с 5 минут — надпись остаётся до выключения, голос каждую минуту, в последние 10 секунд — отсчёт.
+    ///  • с 5 минут — надпись остаётся до выключения, голос предупреждает один раз или повторяет так часто,
+    ///    как задано в настройках (RepeatEvery), в последние 10 секунд — отсчёт.
     /// Голос: «Осталось 5 минут до выключения компьютера» (если в Windows есть русский голос, иначе звуковой сигнал).
     /// Надпись показывается на всех мониторах поверх окон, но окно никогда не перехватывает фокус и не сворачивает игру:
     /// в оконном/безрамочном режиме игры надпись видна, в эксклюзивном полноэкранном — слышен только голос.
@@ -150,7 +151,9 @@ namespace WinShutDown
             }
             else if (finalPhase)
             {
-                if (minutes < lastMinutes && seconds > 10) attention = true; // каждую минуту
+                // Повтор последнего предупреждения — так часто, как задано в настройках (по умолчанию не повторять).
+                int[] marks = Schedule.RepeatMarks(st.Warnings.Min(), st.RepeatEvery);
+                if (seconds > 10 && Schedule.RepeatDue(marks, lastMinutes, minutes)) attention = true;
                 lastMinutes = minutes;
             }
 
@@ -177,7 +180,9 @@ namespace WinShutDown
 
             if (attention)
             {
-                if (!Say(st, Ru.Remaining(left) + " до выключения компьютера")) Play(alarm);
+                string phrase = Ru.Remaining(left) + " до выключения компьютера";
+                Log.Info("Предупреждение: " + phrase);
+                if (!Say(st, phrase)) Play(alarm);
             }
             if (finalPhase && seconds >= 1 && seconds <= 10 && seconds != lastSecond)
             {

@@ -24,8 +24,8 @@
   .card h2 { font-size: 16px; margin: 0 0 10px; color: var(--accent); }
   .row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
   label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
-  input { font: inherit; color: var(--text); }
-  input[type=password], input[type=text], input[type=number], input[type=time] {
+  input, select { font: inherit; color: var(--text); }
+  input[type=password], input[type=text], input[type=number], input[type=time], select {
     padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card);
   }
   input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); }
@@ -118,6 +118,11 @@
         <input type="text" id="warn" style="width: 9em">
         <span class="note">через запятую, например: 30, 10, 5</span>
       </div>
+      <div class="row" style="margin-top: 12px">
+        <label for="repeat">Повтор последнего:</label>
+        <select id="repeat"></select>
+      </div>
+      <div class="note" id="repeatHint" style="margin-top: 6px"></div>
       <p style="margin-bottom: 6px"><label><input type="checkbox" id="showText"> Показывать надпись «Осталось X минут» на экране</label></p>
       <div class="note" id="textHint"></div>
       <p><label><input type="checkbox" id="voice"> Говорить голосом «Осталось X минут»</label></p>
@@ -475,6 +480,35 @@ function parseWarnings(text) {
   return { list: list.sort((a, b) => b - a) };
 }
 
+// Повтор последнего предупреждения. Тексты и расчёт — такие же, как в программе (Ru.Every, Ru.RepeatHint, Schedule.RepeatMarks).
+const REPEAT_OPTIONS = [0, 1, 2, 3, 4, 5, 10, 15];
+
+function everyText(n) {
+  if (n <= 0) return "не повторять";
+  if (n === 1) return "каждую минуту";
+  return plural(n, "каждую", "каждые", "каждые") + " " + n + " " + plural(n, "минуту", "минуты", "минут");
+}
+
+function repeatHint(final, every) {
+  const marks = [];
+  if (every > 0) for (let m = final - every; m > 0; m -= every) marks.push(m);
+  if (every <= 0) return "После предупреждения за " + final + " мин напоминаний больше не будет, только отсчёт последних 10 секунд.";
+  if (!marks.length)
+    return "Последнее предупреждение — за " + final + " мин, повторить его через " + every +
+      " мин уже не успеть. Будет только отсчёт последних 10 секунд.";
+  const list = marks.length > 1 ? marks.slice(0, -1).join(", ") + " и " + marks[marks.length - 1] : String(marks[0]);
+  const when = marks.length <= 5 ? "напомнит ещё за " + list + " мин" : "будет напоминать " + everyText(every);
+  return "После предупреждения за " + final + " мин " + when + ", в последние 10 секунд — отсчёт.";
+}
+
+function setRepeat(every) {
+  const sel = $("repeat");
+  const values = REPEAT_OPTIONS.includes(every) ? REPEAT_OPTIONS : REPEAT_OPTIONS.concat(every).sort((a, b) => a - b);
+  if (sel.options.length !== values.length || !Array.from(sel.options).some(o => o.value === String(every)))
+    sel.replaceChildren(...values.map(v => new Option(everyText(v), String(v))));
+  sel.value = String(every);
+}
+
 function updateHints() {
   const w = parseWarnings($("warn").value);
   const final = w.list ? w.list[w.list.length - 1] : 5;
@@ -485,8 +519,8 @@ function updateHints() {
   for (const r of rows) if (r) r.lim.disabled = !$("enabled").checked;
   $("textHint").textContent = $("showText").checked
     ? "На ранних предупреждениях надпись появляется на 20 секунд, на последнем — остаётся до выключения. Игру она не сворачивает."
-    : "Надпись выключена: предупреждения будут только голосом (или звуковым сигналом), с последнего — каждую минуту, " +
-      "в последние 10 секунд — отсчёт.";
+    : "Надпись выключена: предупреждения будут только голосом (или звуковым сигналом).";
+  $("repeatHint").textContent = w.list ? repeatHint(final, Number($("repeat").value)) : "";
 }
 
 function fillForm(s) {
@@ -495,6 +529,7 @@ function fillForm(s) {
   $("voice").checked = s.voice !== "0";
   $("showText").checked = s.text !== "0";
   $("warn").value = (s.warn || "").split(",").join(", ");
+  setRepeat(parseInt(s.repeat || "0", 10));
   const days = (s.days || "").split(";");
   for (let d = 0; d < 7; d++) {
     let v = (days[d] || "07:00-22:00").trim(), free = false;
@@ -572,6 +607,7 @@ function collect() {
       enabled: $("enabled").checked ? "1" : "0",
       days: days.join(";"),
       warn: w.list.join(","),
+      repeat: $("repeat").value,
       voice: $("voice").checked ? "1" : "0",
       text: $("showText").checked ? "1" : "0",
       adminexempt: $("adminExempt").checked ? "1" : "0",
@@ -686,7 +722,7 @@ $("pwdForm").addEventListener("submit", async e => {
 });
 $("reloadBtn").addEventListener("click", () => { if (state) fillForm(state); setMsg($("saveMsg"), ""); });
 $("logoutBtn").addEventListener("click", logout);
-for (const id of ["enabled", "adminExempt", "voice", "showText", "warn"])
+for (const id of ["enabled", "adminExempt", "voice", "showText", "warn", "repeat"])
   $(id).addEventListener("input", () => { dirty = true; updateHints(); });
 
 buildDays();

@@ -134,6 +134,10 @@ namespace WinShutDown
         readonly DayRow[] rows = new DayRow[7]; // индекс = DayOfWeek
         TableLayoutPanel daysGrid;
         readonly TextBox txtWarn = new TextBox { Width = 120 };
+        static readonly int[] RepeatOptions = { 0, 1, 2, 3, 4, 5, 10, 15 };
+        readonly List<int> repeatValues = new List<int>(); // минуты для строк списка cmbRepeat
+        readonly ComboBox cmbRepeat = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+        readonly Label lblRepeatHint = Ui.Hint(390);
         readonly CheckBox chkVoice = new CheckBox { Text = "Говорить голосом «Осталось X минут»", AutoSize = true, Checked = true, Margin = new Padding(3, 6, 8, 3) };
         readonly CheckBox chkText = new CheckBox { Text = "Показывать надпись «Осталось X минут» на экране", AutoSize = true, Checked = true, Margin = new Padding(3, 6, 3, 0) };
         readonly CheckBox chkRemote = new CheckBox
@@ -178,7 +182,7 @@ namespace WinShutDown
             this.opt = opt;
             install = true;
             Build();
-            LoadValues(true, Schedule.DefaultDays(), new[] { 30, 10, 5 }, true, true, true, false, TimeZoneInfo.Local.Id);
+            LoadValues(true, Schedule.DefaultDays(), new[] { 30, 10, 5 }, 0, true, true, true, false, TimeZoneInfo.Local.Id);
         }
 
         /// <summary>Режим изменения настроек (пароль уже проверен).</summary>
@@ -189,7 +193,7 @@ namespace WinShutDown
             this.password = password;
             Build();
             StatusInfo st = client.Status();
-            LoadValues(st.Enabled, st.Days, st.Warnings, st.Voice, st.ShowText, st.AdminExempt, st.RemoteEnabled, st.TimeZoneId);
+            LoadValues(st.Enabled, st.Days, st.Warnings, st.RepeatEvery, st.Voice, st.ShowText, st.AdminExempt, st.RemoteEnabled, st.TimeZoneId);
             ShowStatus(st);
             refreshTimer.Tick += (s, e) => RefreshStatus();
             refreshTimer.Start();
@@ -279,6 +283,8 @@ namespace WinShutDown
             Ui.Header(right, "Предупреждения");
             Ui.Row(right, "За сколько минут:", txtWarn);
             Ui.Span(right, lblWarnHint);
+            Ui.Row(right, "Повтор последнего:", cmbRepeat);
+            Ui.Span(right, lblRepeatHint);
             Ui.Span(right, chkText);
             var voicePanel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
             voicePanel.Controls.Add(chkVoice);
@@ -328,6 +334,7 @@ namespace WinShutDown
 
             chkEnabled.CheckedChanged += (s, e) => UpdateHints();
             txtWarn.TextChanged += (s, e) => UpdateHints();
+            cmbRepeat.SelectedIndexChanged += (s, e) => UpdateHints();
             chkText.CheckedChanged += (s, e) => UpdateHints();
             btnSave.Click += (s, e) => OnSave();
             btnClose.Click += (s, e) => Close();
@@ -406,7 +413,7 @@ namespace WinShutDown
                              $"{NetInfo.AdminUrl(MdnsResponder.FixedName, port)}{byIp} (на Android надёжнее адрес с цифрами).";
         }
 
-        void LoadValues(bool enabled, DayRule[] days, int[] warnings, bool voice, bool showText, bool adminExempt, bool remote, string tz)
+        void LoadValues(bool enabled, DayRule[] days, int[] warnings, int repeatEvery, bool voice, bool showText, bool adminExempt, bool remote, string tz)
         {
             chkEnabled.Checked = enabled;
             chkRemote.Checked = remote;
@@ -416,6 +423,13 @@ namespace WinShutDown
             chkAdminExempt.Checked = adminExempt;
             for (int i = 0; i < 7; i++) rows[i].Set(days[i]);
             txtWarn.Text = Schedule.FormatWarnings(warnings, ", ");
+            repeatValues.Clear();
+            repeatValues.AddRange(RepeatOptions);
+            if (!repeatValues.Contains(repeatEvery)) repeatValues.Add(repeatEvery); // задано вручную в файле настроек
+            repeatValues.Sort();
+            cmbRepeat.Items.Clear();
+            foreach (int m in repeatValues) cmbRepeat.Items.Add(Ru.Every(m));
+            cmbRepeat.SelectedIndex = repeatValues.IndexOf(repeatEvery);
             cmbZone.Items.Clear();
             foreach (TimeZoneInfo z in zones) cmbZone.Items.Add(z.DisplayName);
             int idx = zones.FindIndex(z => z.Id == tz);
@@ -423,6 +437,9 @@ namespace WinShutDown
             cmbZone.SelectedIndex = Math.Max(0, idx);
             UpdateHints();
         }
+
+        /// <summary>Выбранный повтор последнего предупреждения, минут (0 — не повторять).</summary>
+        int RepeatEvery => cmbRepeat.SelectedIndex >= 0 ? repeatValues[cmbRepeat.SelectedIndex] : 0;
 
         void UpdateHints()
         {
@@ -440,13 +457,15 @@ namespace WinShutDown
                 lblWarnHint.ForeColor = Color.DimGray;
                 if (!chkText.Checked)
                     lblWarnHint.Text = $"Через запятую, например: 30, 10, 5. Надпись выключена: за {Ru.JoinAnd(w)} мин прозвучит " +
-                                       $"предупреждение, с {final} мин — каждую минуту, в последние 10 секунд — отсчёт.";
+                                       "только предупреждение.";
                 else
                     lblWarnHint.Text = w.Length == 1
                         ? $"Через запятую, например: 30, 10, 5. Сейчас — одно предупреждение за {final} мин, оно остаётся на экране до выключения."
                         : $"Через запятую. За {Ru.JoinAnd(w.Take(w.Length - 1).ToArray())} мин надпись появится на 20 секунд, " +
                           $"а за {final} мин — останется на экране до самого выключения.";
             }
+
+            lblRepeatHint.Text = ok ? Ru.RepeatHint(final, RepeatEvery) : "";
 
             lblDaysHint.Text = !chkEnabled.Checked
                 ? "Выключение по расписанию отключено — компьютером можно пользоваться без ограничений."
@@ -495,6 +514,7 @@ namespace WinShutDown
                         Enabled = chkEnabled.Checked,
                         Days = days,
                         Warnings = warn,
+                        RepeatEvery = RepeatEvery,
                         Voice = chkVoice.Checked,
                         ShowText = chkText.Checked,
                         AdminExempt = chkAdminExempt.Checked,
@@ -514,7 +534,7 @@ namespace WinShutDown
                     return;
                 }
 
-                var r = client.Save(password, chkEnabled.Checked, days, warn, chkVoice.Checked, chkText.Checked, chkAdminExempt.Checked, chkRemote.Checked, tz);
+                var r = client.Save(password, chkEnabled.Checked, days, warn, RepeatEvery, chkVoice.Checked, chkText.Checked, chkAdminExempt.Checked, chkRemote.Checked, tz);
                 if (!Protocol.IsOk(r)) { Ui.Warn(this, Protocol.Message(r)); return; }
                 if (newPwd != null)
                 {

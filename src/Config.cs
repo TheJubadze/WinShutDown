@@ -13,6 +13,7 @@ namespace WinShutDown
         public bool Enabled = true;
         public DayRule[] Days = Schedule.DefaultDays(); // расписание по дням, индекс = DayOfWeek (0 — воскресенье)
         public int[] Warnings = { 30, 10, 5 }; // за сколько минут предупреждать (по убыванию)
+        public int RepeatEvery;                // как часто повторять последнее предупреждение, минут (0 — не повторять)
         public bool Voice = true;              // говорить «Осталось X минут» голосом (если есть русский голос)
         public bool ShowText = true;           // показывать надпись «Осталось X минут» на экране (иначе — только голос или звук)
         public bool AdminExempt = true;        // не предупреждать и не выключать, пока за компьютером только администраторы
@@ -72,6 +73,7 @@ namespace WinShutDown
                     case "Warnings":
                         if (Schedule.TryParseWarnings(v, out int[] list, out _)) c.Warnings = list;
                         break;
+                    case "RepeatEvery": if (Schedule.TryParseRepeat(v, out int every)) c.RepeatEvery = every; break;
                     case "WarningMinutes": // формат первой версии — одно число
                         if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int w) && w >= 1 && w <= Schedule.MaxWarningMinutes)
                             c.Warnings = new[] { w };
@@ -113,6 +115,7 @@ namespace WinShutDown
             sb.AppendLine("# free — день без ограничений (время после free хранит значения для окна настроек).");
             sb.AppendLine("# Вне указанного времени компьютер выключится через время последнего предупреждения.");
             sb.AppendLine("# Warnings — за сколько минут предупреждать, через запятую.");
+            sb.AppendLine("# RepeatEvery — через сколько минут повторять последнее предупреждение (1 — каждую минуту), 0: не повторять.");
             sb.AppendLine("# Voice — 1: говорить «Осталось X минут» голосом, 0: только звуковой сигнал.");
             sb.AppendLine("# ShowText — 1: показывать надпись «Осталось X минут» на экране, 0: без надписи (только голос или сигнал).");
             sb.AppendLine("# AdminExempt — 1: не выключать, пока за компьютером работает администратор Windows.");
@@ -121,6 +124,7 @@ namespace WinShutDown
             foreach (DayOfWeek d in Schedule.WeekOrder)
                 sb.AppendLine(d + "=" + Days[(int)d].Format());
             sb.AppendLine("Warnings=" + Schedule.FormatWarnings(Warnings));
+            sb.AppendLine("RepeatEvery=" + RepeatEvery.ToString(inv));
             sb.AppendLine("Voice=" + (Voice ? "1" : "0"));
             sb.AppendLine("ShowText=" + (ShowText ? "1" : "0"));
             sb.AppendLine("AdminExempt=" + (AdminExempt ? "1" : "0"));

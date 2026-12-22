@@ -388,6 +388,10 @@ namespace WinShutDown
                 return Protocol.Error("bad", daysError);
             if (!Schedule.TryParseWarnings(Protocol.Get(req, "warn"), out int[] warn, out string warnError))
                 return Protocol.Error("bad", warnError);
+            string repeatParam = Protocol.Get(req, "repeat"); // нет — оставить как есть (окна настроек прежних версий)
+            int repeat = 0;
+            if (repeatParam != null && !Schedule.TryParseRepeat(repeatParam, out repeat))
+                return Protocol.Error("bad", $"Повтор предупреждения: нужно число минут от 0 до {Schedule.MaxWarningMinutes}");
             string tz = Protocol.Get(req, "tz");
             try { TimeZoneInfo.FindSystemTimeZoneById(tz); }
             catch { return Protocol.Error("bad", "Неизвестный часовой пояс"); }
@@ -409,6 +413,8 @@ namespace WinShutDown
                 if (remoteParam != null) next.RemoteEnabled = remoteParam == "1";
                 next.Days = days;
                 next.Warnings = warn;
+                if (repeatParam != null) next.RepeatEvery = repeat;
+                repeat = next.RepeatEvery;
                 next.TimeZoneId = tz;
                 SaveConfig(next);
                 baseDeadlineUtc = null;
@@ -416,6 +422,7 @@ namespace WinShutDown
             }
             Log.Info($"Настройки изменены: включено={(enabled ? "да" : "нет")}, расписание [{DescribeDays(days)}], " +
                      $"предупреждения за {Ru.JoinAnd(warn)} мин{(voice ? " голосом" : " звуком")}{(showText ? " и надписью" : " без надписи")}, " +
+                     $"повтор последнего: {Ru.Every(repeat)}, " +
                      $"не выключать при администраторе={(adminExempt ? "да" : "нет")}, пояс {tz}" +
                      (remoteParam != null ? $", управление через браузер={(remoteParam == "1" ? "да" : "нет")}" : ""));
             return StatusResponse();
@@ -512,6 +519,7 @@ namespace WinShutDown
             if (s.Exempt) r["exemptUsers"] = users ?? "";
             r["days"] = Schedule.FormatDays(c.Days);
             r["warn"] = Schedule.FormatWarnings(c.Warnings);
+            r["repeat"] = c.RepeatEvery.ToString(inv);
             r["voice"] = c.Voice ? "1" : "0";
             r["text"] = c.ShowText ? "1" : "0";
             r["adminexempt"] = c.AdminExempt ? "1" : "0";

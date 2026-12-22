@@ -154,6 +154,25 @@ namespace WinShutDown
             return stage;
         }
 
+        /// <summary>
+        /// Когда повторять последнее предупреждение: отметки «осталось N минут» по убыванию.
+        /// Например, последнее — за 5 минут, повтор каждые 2 минуты: 3 и 1. every = 0 — не повторять.
+        /// </summary>
+        public static int[] RepeatMarks(int final, int every)
+        {
+            var marks = new List<int>();
+            if (every > 0)
+                for (int m = final - every; m > 0; m -= every) marks.Add(m);
+            return marks.ToArray();
+        }
+
+        /// <summary>Пора ли повторить: с прошлой проверки (оставалось lastMinutes) пройдена очередная отметка.</summary>
+        public static bool RepeatDue(int[] marks, int lastMinutes, int minutes) =>
+            marks.Any(m => minutes <= m && m < lastMinutes);
+
+        public static bool TryParseRepeat(string s, out int every) =>
+            int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out every) && every <= MaxWarningMinutes;
+
         public static string FormatHm(int minute) =>
             (minute / 60).ToString("00", CultureInfo.InvariantCulture) + ":" + (minute % 60).ToString("00", CultureInfo.InvariantCulture);
 
@@ -299,6 +318,27 @@ namespace WinShutDown
             if (values.Length == 1) return values[0].ToString(CultureInfo.InvariantCulture);
             return string.Join(", ", values.Take(values.Length - 1).Select(v => v.ToString(CultureInfo.InvariantCulture))) +
                    " и " + values[values.Length - 1].ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>«не повторять», «каждую минуту», «каждые 2 минуты»</summary>
+        public static string Every(int minutes)
+        {
+            if (minutes <= 0) return "не повторять";
+            if (minutes == 1) return "каждую минуту";
+            return $"{Plural(minutes, "каждую", "каждые", "каждые")} {minutes} {Plural(minutes, "минуту", "минуты", "минут")}";
+        }
+
+        /// <summary>Пояснение к настройке повтора: что будет после последнего предупреждения.</summary>
+        public static string RepeatHint(int final, int every)
+        {
+            int[] marks = Schedule.RepeatMarks(final, every);
+            if (every <= 0)
+                return $"После предупреждения за {final} мин напоминаний больше не будет, только отсчёт последних 10 секунд.";
+            if (marks.Length == 0)
+                return $"Последнее предупреждение — за {final} мин, повторить его через {every} мин уже не успеть. " +
+                       "Будет только отсчёт последних 10 секунд.";
+            string when = marks.Length <= 5 ? $"напомнит ещё за {JoinAnd(marks)} мин" : "будет напоминать " + Every(every);
+            return $"После предупреждения за {final} мин {when}, в последние 10 секунд — отсчёт.";
         }
 
         public static string Duration(TimeSpan t)

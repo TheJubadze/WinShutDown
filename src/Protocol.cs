@@ -128,7 +128,7 @@ namespace WinShutDown
         public Dictionary<string, string> Login(string pwd) =>
             Call(new Dictionary<string, string> { ["cmd"] = "login", ["pwd"] = pwd });
 
-        public Dictionary<string, string> Save(string pwd, bool enabled, DayRule[] days, int[] warnings, bool voice, bool showText,
+        public Dictionary<string, string> Save(string pwd, bool enabled, DayRule[] days, int[] warnings, int repeatEvery, bool voice, bool showText,
                                                bool adminExempt, bool remote, string tz) =>
             Call(new Dictionary<string, string>
             {
@@ -141,6 +141,7 @@ namespace WinShutDown
                 ["remote"] = remote ? "1" : "0",
                 ["days"] = Schedule.FormatDays(days),
                 ["warn"] = Schedule.FormatWarnings(warnings),
+                ["repeat"] = repeatEvery.ToString(CultureInfo.InvariantCulture),
                 ["tz"] = tz,
             });
 
@@ -176,6 +177,7 @@ namespace WinShutDown
         public string ExemptUsers;
         public DayRule[] Days = Schedule.DefaultDays();
         public int[] Warnings = { 5 };
+        public int RepeatEvery = 1; // служба прежней версии не присылает — она повторяла каждую минуту
 
         /// <summary>false — выключение не запланировано (все дни без ограничений или расписание выключено).</summary>
         public bool HasDeadline => DeadlineUtc != DateTime.MinValue;
@@ -218,6 +220,7 @@ namespace WinShutDown
             if (serviceNow != DateTime.MinValue) s.Skew = serviceNow - DateTime.UtcNow;
             s.ClockBehindMin = int.TryParse(Protocol.Get(d, "clockBehindMin"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int cb) ? cb : 0;
             if (Schedule.TryParseWarnings(Protocol.Get(d, "warn"), out int[] w, out _)) s.Warnings = w;
+            if (Schedule.TryParseRepeat(Protocol.Get(d, "repeat"), out int every)) s.RepeatEvery = every;
             return s;
         }
 
